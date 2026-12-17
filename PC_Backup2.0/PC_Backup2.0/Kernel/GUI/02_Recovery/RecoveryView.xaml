@@ -1,0 +1,367 @@
+<UserControl x:Class="PC_Backup2.RecoveryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PC_Backup2">
+    <UserControl.Resources>
+        <!-- 달력 날짜 버튼 -->
+        <Style x:Key="DayButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Margin="2" Height="38" ToolTip="{Binding Tip}" Background="Transparent">
+                            <Border x:Name="Bd" CornerRadius="10" Background="Transparent" BorderThickness="1.5" BorderBrush="Transparent"/>
+                            <TextBlock x:Name="Num" Text="{Binding Label}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12.5"
+                                       Margin="0,-3,0,0" Foreground="{TemplateBinding Foreground}"/>
+                            <Ellipse x:Name="Dot" Width="5" Height="5" Fill="{DynamicResource Primary}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                                     Margin="0,0,0,5" Visibility="Collapsed"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding HasBackup}" Value="True">
+                                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Num" Property="FontWeight" Value="SemiBold"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding InMonth}" Value="False">
+                                <Setter TargetName="Num" Property="Opacity" Value="0.35"/>
+                                <Setter TargetName="Dot" Property="Opacity" Value="0.35"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsToday}" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Primary}"/>
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceAlt}"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Primary}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Primary}"/>
+                                <Setter TargetName="Num" Property="Foreground" Value="{DynamicResource OnPrimary}"/>
+                                <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource OnPrimary}"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PlainListItem" TargetType="ListBoxItem">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 줄 단위 diff 한 줄 -->
+        <DataTemplate x:Key="DiffLineTemplate" DataType="{x:Type local:DiffLine}">
+            <Grid x:Name="Row" MinHeight="20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="44"/>
+                    <ColumnDefinition Width="44"/>
+                    <ColumnDefinition Width="22"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding CurrentNumberText}" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="{DynamicResource TextFaint}" FontFamily="{StaticResource MonoFont}" FontSize="11.5"/>
+                <TextBlock Grid.Column="1" Text="{Binding BackupNumberText}" HorizontalAlignment="Right" Margin="0,0,8,0" Foreground="{DynamicResource TextFaint}" FontFamily="{StaticResource MonoFont}" FontSize="11.5"/>
+                <TextBlock Grid.Column="2" Text="{Binding Marker}" x:Name="Mark" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                <TextBlock Grid.Column="3" Text="{Binding Text}" x:Name="Txt" FontFamily="{StaticResource MonoFont}" FontSize="12" TextWrapping="NoWrap" Foreground="{DynamicResource TextPrimary}"/>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="Added">
+                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource DiffAddBg}"/>
+                    <Setter TargetName="Txt" Property="Foreground" Value="{DynamicResource DiffAddFg}"/>
+                    <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource DiffAddFg}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Removed">
+                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource DiffRemBg}"/>
+                    <Setter TargetName="Txt" Property="Foreground" Value="{DynamicResource DiffRemFg}"/>
+                    <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource DiffRemFg}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Skipped">
+                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource DiffSkipBg}"/>
+                    <Setter TargetName="Txt" Property="Foreground" Value="{DynamicResource TextMuted}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+        <Grid Margin="32,14,28,32">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340"/>
+                <ColumnDefinition Width="18"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ───────── 왼쪽: 달력 + 해당 날짜 백업 ───────── -->
+            <StackPanel>
+                <Border Style="{StaticResource Card}" Padding="16,16,16,12">
+                    <StackPanel>
+                        <Grid Margin="4,0,4,10">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource IconButton}" Command="{Binding PrevMonthCommand}" Width="30" Height="30">
+                                    <TextBlock Text="&#xE76B;" FontFamily="{StaticResource IconFont}" FontSize="11"/>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Text="{Binding MonthText}" FontWeight="SemiBold" FontSize="14.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="오늘" Style="{StaticResource GhostButton}" Padding="8,4" FontSize="12" Command="{Binding TodayCommand}" Margin="0,0,2,0"/>
+                                <Button Style="{StaticResource IconButton}" Command="{Binding NextMonthCommand}" Width="30" Height="30">
+                                    <TextBlock Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="11"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                        <UniformGrid Columns="7" Margin="0,0,0,2">
+                            <TextBlock Text="일" Style="{StaticResource TextCaption}" HorizontalAlignment="Center" Foreground="{DynamicResource Danger}"/>
+                            <TextBlock Text="월" Style="{StaticResource TextCaption}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="화" Style="{StaticResource TextCaption}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="수" Style="{StaticResource TextCaption}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="목" Style="{StaticResource TextCaption}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="금" Style="{StaticResource TextCaption}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="토" Style="{StaticResource TextCaption}" HorizontalAlignment="Center" Foreground="{DynamicResource Info}"/>
+                        </UniformGrid>
+                        <ItemsControl ItemsSource="{Binding Days}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><UniformGrid Columns="7"/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource DayButton}"
+                                            Command="{Binding DataContext.SelectDayCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel Orientation="Horizontal" Margin="4,6,0,0">
+                            <Ellipse Width="6" Height="6" Fill="{DynamicResource Primary}" VerticalAlignment="Center"/>
+                            <TextBlock Text="백업이 있는 날" Style="{StaticResource TextCaption}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,18,0,0" Padding="16">
+                    <StackPanel>
+                        <TextBlock Text="{Binding DayHeader}" Style="{StaticResource TextH2}" Margin="4,0,0,10"/>
+                        <ListBox ItemsSource="{Binding DayBackups}" SelectedItem="{Binding SelectedRecord, Mode=TwoWay}"
+                                 Style="{StaticResource FlatListBox}" IsEnabled="{Binding IsIdle}"
+                                 Visibility="{Binding HasDayBackups, Converter={StaticResource BoolToVis}}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:BackupRecord}">
+                                    <Grid Margin="12,9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding TimeText}" FontWeight="SemiBold"/>
+                                                <local:Chip Kind="Primary" Margin="8,0,0,0" Content="{Binding KindText}"/>
+                                                <local:Chip Kind="Warning" Margin="6,0,0,0" Content="안전"
+                                                            Visibility="{Binding IsSafetyBackup, Converter={StaticResource BoolToVis}}"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding FileName}" Style="{StaticResource TextCaption}" TextTrimming="CharacterEllipsis" MaxWidth="200" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding SizeText}" Style="{StaticResource TextCaption}" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <StackPanel Margin="0,10,0,6" HorizontalAlignment="Center"
+                                    Visibility="{Binding HasDayBackups, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                            <TextBlock Text="이 날짜에는 백업이 없습니다." Style="{StaticResource TextMutedStyle}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="점이 있는 날짜를 선택해 보세요." Style="{StaticResource TextCaption}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- ───────── 오른쪽: 상세 / 옵션 / 실행 / 비교 ───────── -->
+            <StackPanel Grid.Column="2">
+                <!-- 백업이 하나도 없을 때 -->
+                <Border Style="{StaticResource Card}" Padding="32"
+                        Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE7B8;" FontSize="38" Foreground="{DynamicResource BorderBrushStrong}"/>
+                        <TextBlock Text="복원할 백업을 선택하세요" FontWeight="SemiBold" FontSize="15" Margin="0,14,0,0" HorizontalAlignment="Center"/>
+                        <TextBlock Text="왼쪽 달력에서 백업이 있는 날짜를 고른 뒤 목록에서 시점을 선택합니다." Style="{StaticResource TextMutedStyle}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}}">
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <Grid>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedRecord.DateTimeText}" FontSize="20" FontWeight="SemiBold"/>
+                                    <TextBlock Text="이 시점의 백업을 복원합니다" Style="{StaticResource TextMutedStyle}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource SecondaryButton}" Padding="12,6" Content="탐색기에서 보기"
+                                        Command="{Binding OpenFolderCommand}"/>
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{Binding DetailRows}" Margin="0,16,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="80"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Key}" Style="{StaticResource TextCaption}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrushSoft}" Margin="0,16"/>
+
+                            <TextBlock Text="복원 옵션" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <CheckBox Content="복원 전에 현재 상태를 안전 백업으로 보관 (권장)" IsChecked="{Binding AutoBackupBeforeRestore, Mode=TwoWay}" IsEnabled="{Binding IsIdle}" Margin="0,0,0,9"/>
+                            <CheckBox Content="복원 전에 바뀌는 파일 수를 먼저 확인" IsChecked="{Binding CompareBeforeRestore, Mode=TwoWay}" IsEnabled="{Binding IsIdle}" Margin="0,0,0,9"/>
+                            <CheckBox Content="복원 후 대상 프로그램 다시 실행 (실행 중이었을 때)" IsChecked="{Binding RestartAfterRestore, Mode=TwoWay}" IsEnabled="{Binding IsIdle}"/>
+
+                            <Grid Margin="0,20,0,0" Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource PrimaryButton}" Padding="22,11" Command="{Binding RestoreAllCommand}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE777;" Margin="0,0,9,0"/>
+                                            <TextBlock Text="전체 복원"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource SecondaryButton}" Padding="18,11" Margin="10,0,0,0" Command="{Binding CompareCommand}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8EF;" Margin="0,0,9,0"/>
+                                            <TextBlock Text="현재와 비교"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- 진행 -->
+                            <StackPanel Margin="0,20,0,0" Visibility="{Binding IsWorking, Converter={StaticResource BoolToVis}}">
+                                <Grid>
+                                    <TextBlock Text="{Binding Progress.Stage}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,70,0"/>
+                                    <TextBlock Text="{Binding Progress.PercentText}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Right" Foreground="{DynamicResource Primary}"/>
+                                </Grid>
+                                <ProgressBar Value="{Binding Progress.Percent, Mode=OneWay}" Margin="0,12,0,0"/>
+                                <Grid Margin="0,10,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding Progress.SpeedText}" Style="{StaticResource TextCaption}"/>
+                                        <TextBlock Text="{Binding Progress.EtaText}" Style="{StaticResource TextCaption}" Margin="14,0,0,0"/>
+                                    </StackPanel>
+                                    <Button Content="취소" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Padding="18,7" Command="{Binding CancelCommand}"/>
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 결과 -->
+                    <Border Margin="0,18,0,0" Padding="20,16" CornerRadius="14" BorderThickness="1"
+                            Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource SuccessSoft}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource Success}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ResultKind}" Value="Warning">
+                                        <Setter Property="Background" Value="{DynamicResource WarningSoft}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Warning}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding ResultKind}" Value="Danger">
+                                        <Setter Property="Background" Value="{DynamicResource DangerSoft}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Danger}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="{Binding ResultTitle}" FontWeight="SemiBold" FontSize="14.5"/>
+                                <TextBlock Text="{Binding ResultMessage}" Style="{StaticResource TextMutedStyle}" Margin="0,4,0,0" Foreground="{DynamicResource TextPrimary}"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Style="{StaticResource IconButton}" VerticalAlignment="Top" Command="{Binding DismissResultCommand}" ToolTip="닫기">
+                                <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="11"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- 비교 결과 -->
+                    <Border Style="{StaticResource Card}" Margin="0,18,0,0" Visibility="{Binding HasCompare, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="현재와 비교한 결과" Style="{StaticResource TextH2}"/>
+                            <TextBlock Text="{Binding CompareSummary}" Style="{StaticResource TextMutedStyle}" Margin="0,3,0,0"/>
+
+                            <Grid Margin="0,16,0,0" Visibility="{Binding HasDifferences, Converter={StaticResource BoolToVis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="300"/>
+                                    <ColumnDefinition Width="14"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Button Content="모두 선택" Style="{StaticResource GhostButton}" Padding="8,4" FontSize="12" Command="{Binding CheckAllCommand}"/>
+                                        <Button Content="모두 해제" Style="{StaticResource GhostButton}" Padding="8,4" FontSize="12" Command="{Binding UncheckAllCommand}"/>
+                                    </StackPanel>
+                                    <ListBox ItemsSource="{Binding Differences}" SelectedItem="{Binding SelectedDiff, Mode=TwoWay}" MaxHeight="360"
+                                             Style="{StaticResource FlatListBox}" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:CompareItem}">
+                                                <Grid Margin="8,7">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" IsEnabled="{Binding IsRestorable}" VerticalAlignment="Center"/>
+                                                    <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                                        <TextBlock Text="{Binding RelativePath}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativePath}"/>
+                                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                            <local:Chip Kind="{Binding StatusKind}" Content="{Binding StatusText}" FontSize="10.5" Padding="7,2"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <Button Style="{StaticResource PrimaryButton}" Margin="0,12,0,0" Command="{Binding RestoreSelectedCommand}" Padding="14,10"
+                                            Content="{Binding RestoreSelectedText}"/>
+                                </StackPanel>
+
+                                <!-- diff 뷰어 -->
+                                <Border Grid.Column="2" Style="{StaticResource FlatCard}" Padding="0" CornerRadius="10" MinHeight="300">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid Margin="14,11">
+                                            <TextBlock Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,150,0"/>
+                                            <TextBlock Text="{Binding PreviewStats}" Style="{StaticResource TextCaption}" HorizontalAlignment="Right"/>
+                                        </Grid>
+                                        <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="0,1,0,0">
+                                            <Grid>
+                                                <ListBox ItemsSource="{Binding Preview.Lines}" ItemTemplate="{StaticResource DiffLineTemplate}"
+                                                         Style="{StaticResource FlatListBox}" ItemContainerStyle="{StaticResource PlainListItem}" MaxHeight="400"
+                                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                                         VirtualizingPanel.IsVirtualizing="True"
+                                                         Visibility="{Binding HasPreviewLines, Converter={StaticResource BoolToVis}}"/>
+                                                <TextBlock Text="{Binding PreviewMessage}" Style="{StaticResource TextMutedStyle}" Margin="16" VerticalAlignment="Top"/>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>
